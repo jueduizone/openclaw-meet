@@ -72,16 +72,41 @@
   <p class="subtitle">Configure your meeting transcript settings</p>
 
   <div class="card">
-    <h2>🔗 OpenClaw Webhook</h2>
+    <h2>📤 发送方式</h2>
+    <div class="field">
+      <label>传输模式</label>
+      <select id="deliveryMode" style="width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;">
+        <option value="telegram">Telegram Bot（推荐）— 发给 OpenClaw 自动整理</option>
+        <option value="webhook">Webhook — 发到自建服务器</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card" id="telegramSection">
+    <h2>🤖 Telegram Bot</h2>
+    <div class="field">
+      <label>Bot Token</label>
+      <input type="text" id="telegramBotToken" placeholder="123456789:ABCdef..." />
+      <div class="hint">OpenClaw Telegram Bot 的 token</div>
+    </div>
+    <div class="field">
+      <label>Chat ID</label>
+      <input type="text" id="telegramChatId" placeholder="-1001234567890 或 你的 user id" />
+      <div class="hint">发到哪个对话，OpenClaw 会收到并自动整理会议纪要</div>
+    </div>
+  </div>
+
+  <div class="card" id="webhookSection" style="display:none">
+    <h2>🔗 Webhook（自建服务器）</h2>
     <div class="field">
       <label>Webhook URL</label>
       <input type="url" id="webhookUrl" placeholder="http://localhost:3000/webhook/transcript" />
       <div class="hint">默认: <code>http://localhost:3000/webhook/transcript</code>（本地 webhook server）</div>
     </div>
     <div class="field">
-      <label>Webhook Secret (optional)</label>
+      <label>Webhook Secret（可选）</label>
       <input type="text" id="webhookSecret" placeholder="optional secret token" />
-      <div class="hint">Sent as <code>X-OpenClaw-Secret</code> header for authentication</div>
+      <div class="hint">发送为 <code>X-OpenClaw-Secret</code> 请求头</div>
     </div>
     <div class="actions">
       <button class="btn btn-secondary" id="testWebhook">Test Connection</button>

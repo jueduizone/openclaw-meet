@@ -1,9 +1,26 @@
 // options.js
 
-const fields = ['webhookUrl', 'webhookSecret', 'autoCapture', 'autoSend', 'notifications'];
+const fields = [
+  'deliveryMode', 'telegramBotToken', 'telegramChatId',
+  'webhookUrl', 'webhookSecret', 'autoCapture', 'autoSend', 'notifications'
+];
+
+// 切换显示 Telegram / Webhook 配置区
+document.getElementById('deliveryMode').addEventListener('change', (e) => {
+  const isTelegram = e.target.value === 'telegram';
+  document.getElementById('telegramSection').style.display = isTelegram ? '' : 'none';
+  document.getElementById('webhookSection').style.display = isTelegram ? 'none' : '';
+});
 
 // Load saved settings
 chrome.storage.sync.get(fields, (settings) => {
+  const mode = settings.deliveryMode || 'telegram';
+  document.getElementById('deliveryMode').value = mode;
+  document.getElementById('telegramSection').style.display = mode === 'telegram' ? '' : 'none';
+  document.getElementById('webhookSection').style.display = mode === 'webhook' ? '' : 'none';
+
+  document.getElementById('telegramBotToken').value = settings.telegramBotToken || '';
+  document.getElementById('telegramChatId').value = settings.telegramChatId || '';
   document.getElementById('webhookUrl').value = settings.webhookUrl || '';
   document.getElementById('webhookSecret').value = settings.webhookSecret || '';
   document.getElementById('autoCapture').checked = settings.autoCapture !== false;
@@ -14,6 +31,9 @@ chrome.storage.sync.get(fields, (settings) => {
 // Save
 document.getElementById('saveBtn').addEventListener('click', () => {
   const data = {
+    deliveryMode: document.getElementById('deliveryMode').value,
+    telegramBotToken: document.getElementById('telegramBotToken').value.trim(),
+    telegramChatId: document.getElementById('telegramChatId').value.trim(),
     webhookUrl: document.getElementById('webhookUrl').value.trim(),
     webhookSecret: document.getElementById('webhookSecret').value.trim(),
     autoCapture: document.getElementById('autoCapture').checked,
@@ -30,11 +50,16 @@ document.getElementById('saveBtn').addEventListener('click', () => {
 
 // Reset
 document.getElementById('resetBtn').addEventListener('click', () => {
+  document.getElementById('deliveryMode').value = 'telegram';
+  document.getElementById('telegramBotToken').value = '';
+  document.getElementById('telegramChatId').value = '';
   document.getElementById('webhookUrl').value = '';
   document.getElementById('webhookSecret').value = '';
   document.getElementById('autoCapture').checked = true;
   document.getElementById('autoSend').checked = true;
   document.getElementById('notifications').checked = true;
+  document.getElementById('telegramSection').style.display = '';
+  document.getElementById('webhookSection').style.display = 'none';
 });
 
 // Test webhook

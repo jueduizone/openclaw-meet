@@ -127,20 +127,82 @@ async function stopCapture(sendToWebhook = false) {
 }
 
 async function sendTranscript(payload) {
-  const settings = await chrome.storage.sync.get(['webhookUrl', 'webhookSecret']);
+  const settings = await chrome.storage.sync.get([
+    'deliveryMode', 'telegramBotToken', 'telegramChatId',
+    'webhookUrl', 'webhookSecret'
+  ]);
+
+  const mode = settings.deliveryMode || 'telegram';
+
+  if (mode === 'telegram') {
+    await sendViaTelegram(payload, settings);
+  } else {
+    await sendViaWebhook(payload, settings);
+  }
+}
+
+// ── Telegram 模式：字幕直接发到 Bot，由 OpenClaw 处理 ──
+async function sendViaTelegram(payload, settings) {
+  const botToken = settings.telegramBotToken;
+  const chatId = settings.telegramChatId;
+
+  if (!botToken || !chatId) {
+    showNotification('Telegram not configured. Set Bot Token & Chat ID in Options.', true);
+    return;
+  }
+
+  const durationMin = Math.round(payload.duration / 60);
+  const lines = payload.transcript.split('\n').length;
+
+  // 发送一条结构化消息，OpenClaw 收到后会整理纪要
+  const text = [
+    `🦞 *OpenClaw Meet — 会议结束*`,
+    ``,
+    `📋 *${escapeMarkdown(payload.title)}*`,
+    `🕐 时长: ${durationMin} 分钟 | 平台: ${payload.platform} | ${lines} 行字幕`,
+    ``,
+    `---TRANSCRIPT---`,
+    payload.transcript.substring(0, 3500), // Telegram 消息上限
+    payload.transcript.length > 3500 ? '\n...(字幕过长已截断)' : ''
+  ].join('\n');
+
+  try {
+    const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: 'Markdown'
+      })
+    });
+
+    if (res.ok) {
+      showNotification(`字幕已发送给 OpenClaw，正在整理纪要...`);
+    } else {
+      const body = await res.json();
+      console.error('[OpenClaw Meet] Telegram error:', body);
+      showNotification(`Telegram 发送失败: ${body.description}`, true);
+    }
+  } catch (err) {
+    console.error('[OpenClaw Meet] Telegram error:', err);
+    showNotification(`发送失败: ${err.message}`, true);
+  }
+}
+
+// ── Webhook 模式（备用，用于自建服务器）──
+async function sendViaWebhook(payload, settings) {
   const webhookUrl = settings.webhookUrl;
 
   if (!webhookUrl) {
-    console.warn('[OpenClaw Meet] No webhook URL configured');
     showNotification('No webhook URL set. Configure in Options.', true);
     return;
   }
 
   try {
     const headers = { 'Content-Type': 'application/json' };
-    if (settings.webhookSecret) {
-      headers['X-OpenClaw-Secret'] = settings.webhookSecret;
-    }
+    if (settings.webhookSecret) headers['X-OpenClaw-Secret'] = settings.webhookSecret;
 
     const res = await fetch(webhookUrl, {
       method: 'POST',
@@ -157,6 +219,10 @@ async function sendTranscript(payload) {
     console.error('[OpenClaw Meet] Webhook error:', err);
     showNotification(`Failed to send: ${err.message}`, true);
   }
+}
+
+function escapeMarkdown(text) {
+  return text.replace(/[_*[\]()~`>#+=|{}.!-]/g, '\\$&');
 }
 
 function showNotification(message, isError = false) {
