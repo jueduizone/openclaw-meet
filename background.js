@@ -1,0 +1,169 @@
+// OpenClaw Meet - Background Service Worker
+
+const STATE = {
+  capturing: false,
+  platform: null,
+  startTime: null,
+  title: null,
+  transcript: [],
+  tabId: null
+};
+
+// Listen for messages from content scripts
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  switch (msg.type) {
+    case 'MEETING_STARTED':
+      handleMeetingStart(msg, sender.tab);
+      break;
+    case 'MEETING_ENDED':
+      handleMeetingEnd(msg);
+      break;
+    case 'CAPTION_LINE':
+      if (STATE.capturing) {
+        const line = msg.text.trim();
+        if (line && line !== STATE.transcript[STATE.transcript.length - 1]) {
+          STATE.transcript.push(line);
+        }
+      }
+      break;
+    case 'GET_STATE':
+      sendResponse({ ...STATE });
+      break;
+    case 'TOGGLE_CAPTURE':
+      if (STATE.capturing) {
+        stopCapture(true);
+      } else {
+        startCapture(msg.platform, msg.title, msg.tabId);
+      }
+      sendResponse({ capturing: STATE.capturing });
+      break;
+  }
+  return true;
+});
+
+function handleMeetingStart(msg, tab) {
+  chrome.storage.sync.get(['autoCapture'], (settings) => {
+    if (settings.autoCapture !== false) {
+      startCapture(msg.platform, msg.title, tab.id);
+    }
+    // Show badge
+    chrome.action.setBadgeText({ text: '●', tabId: tab.id });
+    chrome.action.setBadgeBackgroundColor({ color: '#34a853', tabId: tab.id });
+  });
+}
+
+function handleMeetingEnd(msg) {
+  if (STATE.capturing) {
+    stopCapture(true);
+  }
+}
+
+function startCapture(platform, title, tabId) {
+  STATE.capturing = true;
+  STATE.platform = platform;
+  STATE.startTime = new Date().toISOString();
+  STATE.title = title || 'Untitled Meeting';
+  STATE.transcript = [];
+  STATE.tabId = tabId;
+
+  if (tabId) {
+    chrome.action.setBadgeText({ text: 'REC', tabId });
+    chrome.action.setBadgeBackgroundColor({ color: '#ea4335', tabId });
+  }
+
+  chrome.notifications.create({
+    type: 'basic',
+    iconUrl: 'icons/icon48.png',
+    title: 'OpenClaw Meet',
+    message: `Recording started: ${STATE.title}`
+  });
+}
+
+async function stopCapture(sendToWebhook = false) {
+  if (!STATE.capturing) return;
+
+  const endTime = new Date().toISOString();
+  const duration = Math.round((new Date(endTime) - new Date(STATE.startTime)) / 1000);
+  const transcriptText = STATE.transcript.join('\n');
+
+  STATE.capturing = false;
+
+  if (STATE.tabId) {
+    chrome.action.setBadgeText({ text: '', tabId: STATE.tabId });
+  }
+
+  if (sendToWebhook && transcriptText.length > 0) {
+    await sendTranscript({
+      source: 'openclaw-meet',
+      platform: STATE.platform,
+      title: STATE.title,
+      startTime: STATE.startTime,
+      endTime,
+      transcript: transcriptText,
+      duration
+    });
+  }
+
+  // Save to local history
+  chrome.storage.local.get(['history'], (data) => {
+    const history = data.history || [];
+    history.unshift({
+      platform: STATE.platform,
+      title: STATE.title,
+      startTime: STATE.startTime,
+      endTime,
+      duration,
+      lines: STATE.transcript.length
+    });
+    // Keep last 20 meetings
+    chrome.storage.local.set({ history: history.slice(0, 20) });
+  });
+
+  STATE.transcript = [];
+  STATE.startTime = null;
+  STATE.platform = null;
+  STATE.title = null;
+  STATE.tabId = null;
+}
+
+async function sendTranscript(payload) {
+  const settings = await chrome.storage.sync.get(['webhookUrl', 'webhookSecret']);
+  const webhookUrl = settings.webhookUrl;
+
+  if (!webhookUrl) {
+    console.warn('[OpenClaw Meet] No webhook URL configured');
+    showNotification('No webhook URL set. Configure in Options.', true);
+    return;
+  }
+
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (settings.webhookSecret) {
+      headers['X-OpenClaw-Secret'] = settings.webhookSecret;
+    }
+
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    });
+
+    if (res.ok) {
+      showNotification(`Meeting notes sent! (${payload.transcript.split('\n').length} lines)`);
+    } else {
+      showNotification(`Failed to send: HTTP ${res.status}`, true);
+    }
+  } catch (err) {
+    console.error('[OpenClaw Meet] Webhook error:', err);
+    showNotification(`Failed to send: ${err.message}`, true);
+  }
+}
+
+function showNotification(message, isError = false) {
+  chrome.notifications.create({
+    type: 'basic',
+    iconUrl: 'icons/icon48.png',
+    title: 'OpenClaw Meet',
+    message
+  });
+}

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <title>OpenClaw Meet - Settings</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 14px;
+      color: #333;
+      background: #f8f9fa;
+      padding: 24px;
+      max-width: 520px;
+    }
+    h1 {
+      font-size: 20px;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .subtitle { color: #666; font-size: 12px; margin-bottom: 24px; }
+    .card {
+      background: white;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .card h2 { font-size: 14px; font-weight: 600; margin-bottom: 14px; color: #444; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; font-weight: 500; color: #555; margin-bottom: 4px; }
+    .field input[type="text"], .field input[type="url"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 13px;
+      outline: none;
+    }
+    .field input:focus { border-color: #1a73e8; }
+    .field .hint { font-size: 11px; color: #999; margin-top: 3px; }
+    .checkbox-field {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .checkbox-field label { font-size: 13px; color: #444; cursor: pointer; }
+    .actions { display: flex; gap: 8px; margin-top: 8px; }
+    .btn {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn-primary { background: #1a73e8; color: white; }
+    .btn-secondary { background: #f0f0f0; color: #555; }
+    .btn:hover { opacity: 0.85; }
+    .saved-msg { display: none; color: #2e7d32; font-size: 12px; margin-top: 8px; }
+    .test-result { font-size: 12px; margin-top: 8px; padding: 6px 10px; border-radius: 4px; }
+    .test-result.success { background: #e8f5e9; color: #2e7d32; }
+    .test-result.error { background: #ffebee; color: #c62828; }
+    code { font-size: 11px; background: #f5f5f5; padding: 2px 5px; border-radius: 3px; font-family: monospace; }
+  </style>
+</head>
+<body>
+  <h1>🦞 OpenClaw Meet</h1>
+  <p class="subtitle">Configure your meeting transcript settings</p>
+
+  <div class="card">
+    <h2>🔗 OpenClaw Webhook</h2>
+    <div class="field">
+      <label>Webhook URL</label>
+      <input type="url" id="webhookUrl" placeholder="https://your-openclaw-host/webhook/meeting" />
+      <div class="hint">Your OpenClaw instance's webhook endpoint for meeting transcripts</div>
+    </div>
+    <div class="field">
+      <label>Webhook Secret (optional)</label>
+      <input type="text" id="webhookSecret" placeholder="optional secret token" />
+      <div class="hint">Sent as <code>X-OpenClaw-Secret</code> header for authentication</div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-secondary" id="testWebhook">Test Connection</button>
+    </div>
+    <div id="testResult" class="test-result" style="display:none"></div>
+  </div>
+
+  <div class="card">
+    <h2>⚙️ Capture Settings</h2>
+    <div class="checkbox-field">
+      <input type="checkbox" id="autoCapture" checked />
+      <label for="autoCapture">Auto-start capture when entering a meeting</label>
+    </div>
+    <div class="checkbox-field">
+      <input type="checkbox" id="autoSend" checked />
+      <label for="autoSend">Auto-send transcript when meeting ends</label>
+    </div>
+    <div class="checkbox-field">
+      <input type="checkbox" id="notifications" checked />
+      <label for="notifications">Show notifications</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>📋 Supported Platforms</h2>
+    <p style="font-size:12px; color:#666; line-height:1.6">
+      ✅ <strong>Google Meet</strong> — meet.google.com<br>
+      ✅ <strong>Zoom</strong> — zoom.us/wc/ and /j/ (web client)<br>
+      ✅ <strong>Microsoft Teams</strong> — teams.microsoft.com<br>
+      <br>
+      <em>Note: Captions must be enabled in the meeting for capture to work.</em>
+    </p>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary" id="saveBtn">Save Settings</button>
+    <button class="btn btn-secondary" id="resetBtn">Reset</button>
+  </div>
+  <div id="savedMsg" class="saved-msg">✓ Settings saved!</div>
+
+  <script src="options.js"></script>
+</body>
+</html>
