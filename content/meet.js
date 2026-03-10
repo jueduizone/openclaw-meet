@@ -1,184 +1,126 @@
-// Google Meet Content Script
-// Captures live captions via DOM observation
+// Google Meet Content Script — 参考 Transcriptonic 的 DOM 结构（2024-2026）
+// https://github.com/vivek-nexus/transcriptonic
 
 (function () {
   if (window.__openclawMeetInjected) return;
   window.__openclawMeetInjected = true;
 
   const PLATFORM = 'google-meet';
-  let observer = null;
+  let transcriptObserver = null;
   let meetingActive = false;
-  let captionRetryTimer = null;
 
-  // Google Meet 字幕选择器 —— 按优先级排列，覆盖 2024-2026 已知 DOM 结构变化
-  const CAPTION_SELECTORS = [
-    // 2025-2026: 新版 Meet 字幕容器
-    '[jsname="dsyhDe"]',                          // 字幕最外层容器
-    '[jsname="tgaKEf"]',                          // 说话者名字 + 文字
-    '[jsname="YSxPC"]',                           // 字幕文本行
+  // 当前 Google Meet DOM 结构（2024-2026）：
+  // div[role="region"][tabindex="0"]          ← 字幕根容器（最稳定）
+  //   div jsname="dsyhDe"                     ← 字幕面板
+  //     div.nMcdL                             ← 每个发言人的块
+  //       div.KcIKyf                          ← 发言人姓名
+  //       div jsname="tgaKEf"                 ← 字幕文本（characterData 在这里变化）
 
-    // 基于 data 属性
-    '[data-message-text]',                        // 字幕文本（稳定属性）
-    '[data-self-name]',                           // 说话者标记
-
-    // 基于 aria 标签（辅助功能属性，相对稳定）
-    '[aria-label*="caption"]',
-    '[aria-label*="Caption"]',
-    '[aria-label*="字幕"]',
-    '[aria-live="polite"][role="region"]',         // 无障碍 live region 常用于字幕
-    '[aria-live="assertive"]',
-
-    // 基于 class 名（会变，但作为 fallback）
-    '.a4cQT',                                     // 老版字幕容器
-    '.TBMuR',                                     // 老版字幕文本
-    '.iOzk7',                                     // 2024 字幕区域
-    '.bh44bd',                                    // 字幕滚动区
-    '.Mz6pEf',                                    // 字幕面板
-
-    // 通配 fallback
-    'div[class*="caption"]',
-    'div[class*="Caption"]',
-    'div[class*="subtitle"]',
-    'div[class*="Subtitle"]',
-    'div[class*="closed-caption"]',
-
-    // 底部字幕条（非面板模式）
-    '.bZWOuc',                                    // 底部字幕
-    'div[jscontroller][jsname] div[jsname] span'  // 超宽泛 fallback
-  ];
-
-  // 会议状态检测选择器
-  const MEETING_ACTIVE_SELECTORS = [
-    '[data-call-ended="false"]',
-    '[jsname="BOHaEe"]',                          // 会议主区域
-    '.crqnQb',                                    // 通话界面
-    '[data-meeting-code]',                        // 会议代码
-    '[data-unresolved-meeting-id]',
-    '.VfPpkd-Bz112c-LgbsSe[aria-label*="camera"]', // 摄像头按钮（说明在通话中）
-    '[jsname="CQylAd"]',                          // 挂断按钮
-    'button[aria-label*="Leave"]',
-    'button[aria-label*="离开"]',
-    'button[aria-label*="退出"]'
-  ];
-
-  function findCaptionContainer() {
-    for (const sel of CAPTION_SELECTORS) {
-      try {
-        const el = document.querySelector(sel);
-        if (el && el.textContent.trim().length > 0) return el;
-      } catch (e) { /* 忽略无效选择器 */ }
-    }
-    // 最终 fallback：扫描含有多个 span 子元素的 div（字幕通常是多行 span）
-    const candidates = document.querySelectorAll('div[jsname]');
-    for (const div of candidates) {
-      const spans = div.querySelectorAll('span');
-      if (spans.length >= 2 && div.offsetHeight > 0 && div.offsetHeight < 200) {
-        const text = div.textContent.trim();
-        if (text.length > 5 && text.length < 500) return div;
-      }
-    }
-    return null;
-  }
+  // 按人名分块缓冲，避免重复捕获
+  let personNameBuffer = '';
+  let transcriptTextBuffer = '';
 
   function getMeetingTitle() {
-    const selectors = [
-      '[data-meeting-title]',
-      '[data-unresolved-meeting-id]',
-      '.u6vdEc',
-      '.r4nke',
-      'h1'
-    ];
-    for (const sel of selectors) {
-      const el = document.querySelector(sel);
-      if (el && el.textContent.trim()) {
-        return el.textContent.trim();
-      }
-    }
-    return document.title.replace(' - Google Meet', '').replace(' | Google Meet', '').trim();
+    const el = document.querySelector('.u6vdEc');
+    return el ? el.innerText.trim() : document.title.replace(/ [-|] Google Meet$/i, '').trim();
   }
 
   function isMeetingPage() {
     return /meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(window.location.href);
   }
 
-  function isMeetingActive() {
-    for (const sel of MEETING_ACTIVE_SELECTORS) {
-      try {
-        if (document.querySelector(sel)) return true;
-      } catch (e) { /* ignore */ }
-    }
-    return false;
-  }
-
-  function startObservingCaptions() {
-    if (observer) return;
-
-    const container = findCaptionContainer();
-    if (container) {
-      observeContainer(container);
-      return;
-    }
-
-    // 字幕容器还没出现，持续监听 DOM 变化等它出现
-    const bodyObserver = new MutationObserver(() => {
-      const c = findCaptionContainer();
-      if (c) {
-        bodyObserver.disconnect();
-        observeContainer(c);
-      }
-    });
-    bodyObserver.observe(document.body, { childList: true, subtree: true });
-
-    // 同时每 3 秒轮询一次作为 fallback（MutationObserver 可能漏掉 shadow DOM 内变化）
-    if (captionRetryTimer) clearInterval(captionRetryTimer);
-    captionRetryTimer = setInterval(() => {
-      if (observer) {
-        clearInterval(captionRetryTimer);
-        captionRetryTimer = null;
-        return;
-      }
-      const c = findCaptionContainer();
-      if (c) {
-        bodyObserver.disconnect();
-        clearInterval(captionRetryTimer);
-        captionRetryTimer = null;
-        observeContainer(c);
-      }
-    }, 3000);
-  }
-
-  function observeContainer(container) {
-    const seen = new Set();
-    let lastFullText = '';
-
-    observer = new MutationObserver(() => {
-      const fullText = container.textContent.trim();
-      if (fullText === lastFullText) return;
-      lastFullText = fullText;
-
-      const lines = fullText.split('\n').map(l => l.trim()).filter(l => l.length > 2);
-      for (const line of lines) {
-        if (!seen.has(line)) {
-          seen.add(line);
-          chrome.runtime.sendMessage({ type: 'CAPTION_LINE', text: line, platform: PLATFORM });
+  // 等待某个选择器出现（requestAnimationFrame 轮询，低 CPU 占用）
+  function waitForElement(selector, text) {
+    return new Promise((resolve) => {
+      const check = () => {
+        if (text) {
+          const el = Array.from(document.querySelectorAll(selector)).find(e => e.textContent === text);
+          if (el) return resolve(el);
+        } else {
+          const el = document.querySelector(selector);
+          if (el) return resolve(el);
         }
-      }
-
-      // 防 seen 集合无限增长
-      if (seen.size > 5000) {
-        const arr = [...seen];
-        arr.splice(0, arr.length - 2000);
-        seen.clear();
-        arr.forEach(s => seen.add(s));
-      }
+        requestAnimationFrame(check);
+      };
+      check();
     });
+  }
 
-    observer.observe(container, { childList: true, subtree: true, characterData: true });
-    console.log('[OpenClaw Meet] Caption observer attached to:', container.tagName, container.className);
+  function startCapturing() {
+    if (transcriptObserver) return;
+
+    // 等字幕容器出现（无论字幕是否已开启，这个元素一直存在）
+    waitForElement('div[role="region"][tabindex="0"]').then((transcriptRoot) => {
+      console.log('[OpenClaw Meet] Caption root found, attaching observer');
+
+      transcriptObserver = new MutationObserver((mutationsList) => {
+        mutationsList.forEach((mutation) => {
+          if (mutation.type !== 'characterData') return;
+
+          // 向上找到发言人块
+          const textEl = mutation.target.parentElement;
+          const speakerBlock = textEl?.parentElement?.parentElement;
+
+          // 找发言人姓名：.KcIKyf（兼容老版 .KcIKyf jxFHg）
+          const personNameEl = speakerBlock?.querySelector('.KcIKyf, [jsname="dsyhDe"] .KcIKyf');
+          // 找字幕文本：jsname="tgaKEf"
+          const currentText = textEl?.textContent?.trim();
+          const currentPerson = personNameEl?.textContent?.trim() || '未知';
+
+          if (!currentText || currentText.length < 2) return;
+
+          // 新人开始发言 → 先 flush 上一段
+          if (personNameBuffer && personNameBuffer !== currentPerson) {
+            if (transcriptTextBuffer) {
+              chrome.runtime.sendMessage({
+                type: 'CAPTION_LINE',
+                text: `${personNameBuffer}: ${transcriptTextBuffer}`,
+                platform: PLATFORM
+              });
+            }
+            personNameBuffer = currentPerson;
+            transcriptTextBuffer = currentText;
+          } else if (!personNameBuffer) {
+            personNameBuffer = currentPerson;
+            transcriptTextBuffer = currentText;
+          } else {
+            // 同一人继续说，更新 buffer（Meet 会实时修改同一行）
+            transcriptTextBuffer = currentText;
+          }
+        });
+      });
+
+      transcriptObserver.observe(transcriptRoot, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+    });
+  }
+
+  function stopCapturing() {
+    // Flush 剩余 buffer
+    if (personNameBuffer && transcriptTextBuffer) {
+      chrome.runtime.sendMessage({
+        type: 'CAPTION_LINE',
+        text: `${personNameBuffer}: ${transcriptTextBuffer}`,
+        platform: PLATFORM
+      });
+    }
+    personNameBuffer = '';
+    transcriptTextBuffer = '';
+
+    if (transcriptObserver) {
+      transcriptObserver.disconnect();
+      transcriptObserver = null;
+    }
   }
 
   function checkMeetingState() {
-    const inMeeting = isMeetingPage() && isMeetingActive();
+    // 用挂断按钮（.google-symbols, text=call_end）判断是否在会议中，与 Transcriptonic 一致
+    const inMeeting = isMeetingPage() && !!Array.from(
+      document.querySelectorAll('.google-symbols')
+    ).find(el => el.textContent === 'call_end');
 
     if (inMeeting && !meetingActive) {
       meetingActive = true;
@@ -187,26 +129,19 @@
         platform: PLATFORM,
         title: getMeetingTitle()
       });
-      startObservingCaptions();
+      startCapturing();
     } else if (!inMeeting && meetingActive) {
       meetingActive = false;
-      if (observer) {
-        observer.disconnect();
-        observer = null;
-      }
-      if (captionRetryTimer) {
-        clearInterval(captionRetryTimer);
-        captionRetryTimer = null;
-      }
+      stopCapturing();
       chrome.runtime.sendMessage({ type: 'MEETING_ENDED', platform: PLATFORM });
     }
   }
 
-  // 定期检测会议状态
+  // 每 2 秒检测会议状态
   setInterval(checkMeetingState, 2000);
   checkMeetingState();
 
-  // SPA 路由变化监听
+  // SPA 路由变化
   let lastUrl = location.href;
   new MutationObserver(() => {
     if (location.href !== lastUrl) {
