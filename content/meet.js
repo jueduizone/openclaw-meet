@@ -46,30 +46,68 @@
     });
   }
 
+  // 字幕根容器候选选择器（按稳定性降序）
+  // 1. role=region + tabindex: 目前最稳定
+  // 2. jsname="dsyhDe": 字幕面板本身
+  // 3. .Gv1mTb-ij8cu-haAclf: 2025 新版会议界面字幕区
+  // 4. .a4cQT: 旧版 Meet 字幕根（2023 年前）
+  const CAPTION_ROOT_SELECTORS = [
+    'div[role="region"][tabindex="0"]',
+    'div[jsname="dsyhDe"]',
+    '.Gv1mTb-ij8cu-haAclf',
+    '.a4cQT',
+  ];
+
+  // 发言人姓名选择器 fallback
+  const SPEAKER_NAME_SELECTORS = [
+    '.KcIKyf',
+    '[jsname="bVHRYd"]',  // 2025 版本备用 jsname
+    '.zs7s8d',            // 旧版
+  ];
+
+  function findCaptionRoot() {
+    for (const sel of CAPTION_ROOT_SELECTORS) {
+      const el = document.querySelector(sel);
+      if (el) return Promise.resolve({ el, selector: sel });
+    }
+    return new Promise((resolve) => {
+      const check = () => {
+        for (const sel of CAPTION_ROOT_SELECTORS) {
+          const el = document.querySelector(sel);
+          if (el) return resolve({ el, selector: sel });
+        }
+        requestAnimationFrame(check);
+      };
+      check();
+    });
+  }
+
+  function getSpeakerName(speakerBlock) {
+    for (const sel of SPEAKER_NAME_SELECTORS) {
+      const el = speakerBlock?.querySelector(sel);
+      if (el?.textContent?.trim()) return el.textContent.trim();
+    }
+    return '未知';
+  }
+
   function startCapturing() {
     if (transcriptObserver) return;
 
-    // 等字幕容器出现（无论字幕是否已开启，这个元素一直存在）
-    waitForElement('div[role="region"][tabindex="0"]').then((transcriptRoot) => {
-      console.log('[OpenClaw Meet] Caption root found, attaching observer');
+    findCaptionRoot().then(({ el: transcriptRoot, selector }) => {
+      console.log(`[OpenClaw Meet] Caption root found via "${selector}", attaching observer`);
 
       transcriptObserver = new MutationObserver((mutationsList) => {
         mutationsList.forEach((mutation) => {
           if (mutation.type !== 'characterData') return;
 
-          // 向上找到发言人块
           const textEl = mutation.target.parentElement;
           const speakerBlock = textEl?.parentElement?.parentElement;
 
-          // 找发言人姓名：.KcIKyf（兼容老版 .KcIKyf jxFHg）
-          const personNameEl = speakerBlock?.querySelector('.KcIKyf, [jsname="dsyhDe"] .KcIKyf');
-          // 找字幕文本：jsname="tgaKEf"
           const currentText = textEl?.textContent?.trim();
-          const currentPerson = personNameEl?.textContent?.trim() || '未知';
+          const currentPerson = getSpeakerName(speakerBlock);
 
           if (!currentText || currentText.length < 2) return;
 
-          // 新人开始发言 → 先 flush 上一段
           if (personNameBuffer && personNameBuffer !== currentPerson) {
             if (transcriptTextBuffer) {
               chrome.runtime.sendMessage({
@@ -84,7 +122,6 @@
             personNameBuffer = currentPerson;
             transcriptTextBuffer = currentText;
           } else {
-            // 同一人继续说，更新 buffer（Meet 会实时修改同一行）
             transcriptTextBuffer = currentText;
           }
         });

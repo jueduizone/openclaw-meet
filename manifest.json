@@ -14,7 +14,9 @@
     "https://meet.google.com/*",
     "https://*.zoom.us/*",
     "https://teams.microsoft.com/*",
-    "https://teams.live.com/*"
+    "https://teams.live.com/*",
+    "https://vc.feishu.cn/*",
+    "https://vc.larksuite.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -42,6 +44,11 @@
     {
       "matches": ["https://teams.microsoft.com/*", "https://teams.live.com/*"],
       "js": ["content/teams.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://vc.feishu.cn/*", "https://vc.larksuite.com/*"],
+      "js": ["content/lark.js"],
       "run_at": "document_idle"
     }
   ],
