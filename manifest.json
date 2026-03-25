@@ -16,7 +16,8 @@
     "https://teams.microsoft.com/*",
     "https://teams.live.com/*",
     "https://vc.feishu.cn/*",
-    "https://vc.larksuite.com/*"
+    "https://vc.larksuite.com/*",
+    "http://198.23.196.164/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -32,23 +33,42 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://meet.google.com/*"],
-      "js": ["content/meet.js"],
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "content/meet.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://*.zoom.us/wc/*", "https://*.zoom.us/j/*"],
-      "js": ["content/zoom.js"],
+      "matches": [
+        "https://*.zoom.us/wc/*",
+        "https://*.zoom.us/j/*"
+      ],
+      "js": [
+        "content/zoom.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://teams.microsoft.com/*", "https://teams.live.com/*"],
-      "js": ["content/teams.js"],
+      "matches": [
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*"
+      ],
+      "js": [
+        "content/teams.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://vc.feishu.cn/*", "https://vc.larksuite.com/*"],
-      "js": ["content/lark.js"],
+      "matches": [
+        "https://vc.feishu.cn/*",
+        "https://vc.larksuite.com/*"
+      ],
+      "js": [
+        "content/lark.js"
+      ],
       "run_at": "document_idle"
     }
   ],
