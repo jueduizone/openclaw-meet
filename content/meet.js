@@ -9,12 +9,15 @@
   let transcriptObserver = null;
   let meetingActive = false;
 
-  // 当前 Google Meet DOM 结构（2024-2026）：
-  // div[role="region"][tabindex="0"]          ← 字幕根容器（最稳定）
-  //   div jsname="dsyhDe"                     ← 字幕面板
-  //     div.nMcdL                             ← 每个发言人的块
-  //       div.KcIKyf                          ← 发言人姓名
-  //       div jsname="tgaKEf"                 ← 字幕文本（characterData 在这里变化）
+  // Google Meet DOM 结构（2026 实测）：
+  // div[role="region"][tabindex="0"]   ← 字幕根容器
+  //   div[jsname="dsyhDe"]            ← 字幕面板
+  //     div.nMcdL                     ← 每个发言人的块
+  //       div.KcIKyf.jxFHg
+  //         span.NWpY1d              ← 发言人名字
+  //       div.ygicle.VbkSUe          ← 字幕文本（实测 2026）
+  //
+  // 备用文字选择器（旧版）: [jsname="tgaKEf"]
 
   // 按人名分块缓冲，避免重复捕获
   let personNameBuffer = '';
@@ -60,9 +63,10 @@
 
   // 发言人姓名选择器 fallback
   const SPEAKER_NAME_SELECTORS = [
+    '.NWpY1d',            // 2026 实测
     '.KcIKyf',
-    '[jsname="bVHRYd"]',  // 2025 版本备用 jsname
-    '.zs7s8d',            // 旧版
+    '[jsname="bVHRYd"]',
+    '.zs7s8d',
   ];
 
   function findCaptionRoot() {
@@ -97,16 +101,16 @@
       console.log(`[OpenClaw Meet] Caption root found via "${selector}", attaching observer`);
 
       transcriptObserver = new MutationObserver((mutationsList) => {
-        mutationsList.forEach((mutation) => {
-          if (mutation.type !== 'characterData') return;
-
-          const textEl = mutation.target.parentElement;
-          const speakerBlock = textEl?.parentElement?.parentElement;
-
+        // 遍历所有 .nMcdL 块，提取最新字幕
+        const blocks = document.querySelectorAll('.nMcdL');
+        blocks.forEach((block) => {
+          // 字幕文字（2026: .ygicle/.VbkSUe；旧版: [jsname="tgaKEf"]）
+          const textEl = block.querySelector('.ygicle, .VbkSUe, [jsname="tgaKEf"]');
           const currentText = textEl?.textContent?.trim();
-          const currentPerson = getSpeakerName(speakerBlock);
-
           if (!currentText || currentText.length < 2) return;
+
+          // 发言人（2026: .NWpY1d；旧版: .KcIKyf）
+          const currentPerson = getSpeakerName(block) || '未知';
 
           if (personNameBuffer && personNameBuffer !== currentPerson) {
             if (transcriptTextBuffer) {
