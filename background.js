@@ -107,15 +107,17 @@ async function stopCapture(sendToWebhook = false) {
   // Save to local history
   chrome.storage.local.get(['history'], (data) => {
     const history = data.history || [];
-    history.unshift({
+    const entry = {
       platform: STATE.platform,
       title: STATE.title,
       startTime: STATE.startTime,
       endTime,
       duration,
-      lines: STATE.transcript.length
-    });
-    // Keep last 20 meetings
+      lines: STATE.transcript.length,
+      transcript: transcriptText  // 本地缓存完整文本
+    };
+    history.unshift(entry);
+    // Keep last 20 meetings (transcript included)
     chrome.storage.local.set({ history: history.slice(0, 20) });
   });
 

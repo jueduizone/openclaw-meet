@@ -68,13 +68,14 @@ function loadHistory() {
       historyList.innerHTML = '<div class="no-history">No meetings yet</div>';
       return;
     }
-    historyList.innerHTML = history.slice(0, 5).map(item => `
+    historyList.innerHTML = history.slice(0, 5).map((item, idx) => `
       <div class="history-item">
         <div class="title">
           <span class="platform-tag">${platformLabel(item.platform)}</span>
           ${item.title || 'Untitled'}
         </div>
         <div class="meta">${formatTime(item.startTime)} · ${formatDuration(item.duration || 0)} · ${item.lines || 0} lines</div>
+        ${item.transcript ? `<div style="margin-top:4px"><a href="#" style="font-size:10px;color:#E53E3E;text-decoration:none;" onclick="copyTranscript(${idx});return false;">📋 复制原文</a></div>` : ''}
       </div>
     `).join('');
   });
@@ -110,3 +111,15 @@ setInterval(() => {
     if (state) updateUI(state);
   });
 }, 2000);
+
+// Copy transcript from history
+window.copyTranscript = function(idx) {
+  chrome.storage.local.get(['history'], (data) => {
+    const item = (data.history || [])[idx]
+    if (item && item.transcript) {
+      navigator.clipboard.writeText(item.transcript).then(() => {
+        alert('已复制 ' + item.transcript.split('\n').length + ' 行字幕到剪贴板')
+      })
+    }
+  })
+}
