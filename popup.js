@@ -113,13 +113,34 @@ setInterval(() => {
 }, 2000);
 
 // Copy transcript from history
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.focus()
+  ta.select()
+  try {
+    document.execCommand('copy')
+    alert('已复制到剪贴板（' + text.split('\n').length + ' 行）')
+  } catch(e) {
+    alert('复制失败，请手动复制')
+  }
+  document.body.removeChild(ta)
+}
+
 window.copyTranscript = function(idx) {
   chrome.storage.local.get(['history'], (data) => {
     const item = (data.history || [])[idx]
-    if (item && item.transcript) {
-      navigator.clipboard.writeText(item.transcript).then(() => {
-        alert('已复制 ' + item.transcript.split('\n').length + ' 行字幕到剪贴板')
-      })
+    if (!item || !item.transcript) return
+    const text = item.transcript
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => alert('已复制 ' + text.split('\n').length + ' 行字幕到剪贴板'))
+        .catch(() => fallbackCopy(text))
+    } else {
+      fallbackCopy(text)
     }
   })
 }

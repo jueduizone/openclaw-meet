@@ -216,12 +216,49 @@ async function sendViaWebhook(payload, settings) {
       showNotification(`Meeting notes sent! (${payload.transcript.split('\n').length} lines)`);
     } else {
       showNotification(`Failed to send: HTTP ${res.status}`, true);
+      savePending(payload);
     }
   } catch (err) {
     console.error('[OpenClaw Meet] Webhook error:', err);
-    showNotification(`Failed to send: ${err.message}`, true);
+    savePending(payload);
+    showNotification('网络断开，已本地保存，恢复后自动重发', true);
   }
 }
+
+function savePending(payload) {
+  chrome.storage.local.get(['pendingQueue'], (data) => {
+    const q = data.pendingQueue || [];
+    q.push({ payload, failedAt: Date.now(), retries: 0 });
+    chrome.storage.local.set({ pendingQueue: q });
+  });
+}
+
+async function retryPending() {
+  chrome.storage.local.get(['pendingQueue'], async (data) => {
+    const q = data.pendingQueue || [];
+    if (q.length === 0) return;
+    const settings = await chrome.storage.sync.get(['webhookUrl', 'webhookSecret']);
+    if (!settings.webhookUrl) return;
+    const remaining = [];
+    for (const item of q) {
+      if (item.retries >= 5) continue; // 超5次放弃
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (settings.webhookSecret) headers['X-OpenClaw-Secret'] = settings.webhookSecret;
+        const res = await fetch(settings.webhookUrl, { method: 'POST', headers, body: JSON.stringify(item.payload) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        showNotification('之前失败的会议记录已重新发送成功 ✓');
+      } catch(e) {
+        item.retries = (item.retries || 0) + 1;
+        remaining.push(item);
+      }
+    }
+    chrome.storage.local.set({ pendingQueue: remaining });
+  });
+}
+
+chrome.runtime.onStartup.addListener(retryPending);
+setInterval(retryPending, 5 * 60 * 1000);
 
 function escapeMarkdown(text) {
   return text.replace(/[_*[\]()~`>#+=|{}.!-]/g, '\\$&');
